@@ -1,0 +1,148 @@
+= Projet : Application d'Inscription Sécurisée (PHP MVC & Crypto)
+:toc: macro
+:toc-title: Sommaire
+
+Ce projet est un exercice complet de développement web sécurisé. Il part d'une application PHP MVC simple pour aboutir à une architecture complexe intégrant du chiffrement hybride, une gestion de version professionnelle via SSH et une authentification moderne par Token (JWT).
+
+toc::[]
+
+== 🎯 Contexte
+
+Vous êtes missionné par l'ENC pour développer le module d'inscription finale des nouveaux étudiants après Parcoursup.
+L'application doit gérer :
+
+* L'inscription et l'authentification des étudiants.
+* La protection des mots de passe (Hachage).
+* La confidentialité des données administratives (Chiffrement Symétrique).
+* La confidentialité stricte des documents médicaux (Chiffrement Hybride).
+* **Nouveau :** Une authentification moderne sans session serveur (Stateless) via JWT.
+
+== 📚 Objectifs
+
+À la fin de ce cycle de TPs, vous maîtrisez :
+
+. **Architecture** : Structure MVC, séparation logique/données/vue.
+. **Sécurité Web** : Différence entre Hachage (MDP) et Chiffrement (Données).
+. **Cryptographie** :
+** Symétrique (AES-256) pour les données textuelles.
+** Hybride (AES + RSA) pour les fichiers volumineux.
+. **Authentification** :
+** Gestion des Rôles (Admin, Étudiant, Infirmière).
+** Transition Session (Stateful) vers JWT (Stateless).
+. **DevOps** : Utilisation de clés SSH pour l'authentification Git.
+
+== 🛠️ Prérequis
+
+* Serveur Web (Apache/Nginx) avec PHP 8+.
+* Base de données MySQL/MariaDB.
+* Extension PHP `openssl` activée.
+* Client Git.
+
+== 📂 Structure du Projet
+
+[source,text]
+----
+/tp_enc_mvc/
+|
+|-- id_rsa_infirmerie          # 🔑 Clé Privée (Sert à déchiffrer - Simule le poste Infirmière)
+|-- id_rsa_infirmerie.pub      # 🔑 Clé Publique (Format SSH - Pour Git/Github)
+|-- id_rsa_infirmerie_php.pem  # 🔑 Clé Publique (Format PEM - Convertie pour PHP OpenSSL)
+|-- setup_keys.php             # 🛠️ Script pour générer/convertir les clés.
+|
+|-- index.php                  # Contrôleur Frontal (Routeur + Middleware JWT)
+|
+|-- controller/
+|   |-- etudiantController.php # Gère Inscription, Auth, Dashboards.
+|
+|-- model/
+|   |-- database.php           # Connexion BDD (PDO).
+|   |-- etudiantModel.php      # CRUD Étudiant + Documents Santé (BLOBs).
+|
+|-- services/                  # COUCHE CRYPTO & AUTH
+|   |-- CryptoService.php      # Contient : encryptData (AES) & chiffreFichier (Hybride).
+|   |-- JwtService.php         # <--- NOUVEAU (Génération & Vérification de Tokens).
+|
+|-- view/
+|   |-- formulaireInscription.php
+|   |-- adminDashboard.php
+|   |-- infirmiereDashboard.php
+|   ...
+----
+
+== 🚀 Historique des TPs
+
+=== TP 1-3 : Les Fondations MVC & Auth
+* Mise en place du **Modèle-Vue-Contrôleur**.
+* Sécurisation des mots de passe avec `password_hash()` et `password_verify()`.
+
+=== TP 4 : Confidentialité des Données (Symétrique)
+* **Objectif :** Protéger le "Numéro de Dossier".
+* **Méthode :** Chiffrement AES-256-CBC via `CryptoService`.
+* **Règle métier :** Seul l'administrateur peut voir le numéro déchiffré.
+
+=== TP 5 : Documents Médicaux & Git (Hybride & SSH)
+* **Chiffrement Hybride :** Utilisation d'une clé de session AES éphémère chiffrée par RSA pour protéger les fichiers PDF médicaux.
+* **Authentification Git :** Utilisation de la même paire de clés RSA pour s'authentifier sur GitHub/GitLab.
+
+=== TP 6 : Modernisation de l'Auth (JWT vs Sessions)
+* **Objectif :** Remplacer les sessions serveur (`$_SESSION` / fichier `/tmp`) par une architecture **Stateless**.
+* **Technologie :** JSON Web Token (JWT) stocké dans un cookie `HttpOnly`.
+* **Mécanisme :**
+** Le serveur signe un jeton contenant les infos utilisateur (ID, Rôle) avec un secret HMAC.
+** Le client renvoie ce jeton à chaque requête via le cookie.
+** Le serveur vérifie la signature mathématique au lieu de chercher un fichier en mémoire.
+
+== 🧠 Schéma de Synthèse : Le Double Usage RSA
+
+[source,text]
+----
+       UTILISATION DE LA PAIRE DE CLÉS RSA (INFIRMERIE)
+       ================================================
+
+   [ CONTEXTE 1 : Confidentialité ]           [ CONTEXTE 2 : Authenticité ]
+      (TP PHP / Données Médicales)                  (TP GIT / SSH)
+                 │                                        │
+                 ▼                                        ▼
+    +-------------------------+              +-------------------------+
+    |   Donnée Sensible       |              |   Connexion Serveur     |
+    |      (Fichier PDF)      |              |    (Github / Gitlab)    |
+    +-----------+-------------+              +------------+------------+
+                │                                         │
+                │ Chiffrement                             │ Signature
+                │ (Cadenas)                               │ (Sceau)
+                ▼                                         ▼
+      +-------------------+                     +-------------------+
+      |   CLÉ PUBLIQUE    |                     |    CLÉ PRIVÉE     |
+      | (id_rsa_inf.pub)  |                     | (id_rsa_infirmerie)|
+      +-------------------+                     +-------------------+
+                │                                         │
+    "N'importe qui peut fermer                "Seul le propriétaire
+     le cadenas (chiffrer),                    peut apposer son sceau
+     seul le privé l'ouvre."                   (prouver son identité)."
+----
+
+== 💻 Commandes Utiles
+
+=== Génération des clés (RSA)
+[source,bash]
+----
+# Génération de la clé privée (Format PEM pour PHP)
+ssh-keygen -t rsa -b 4096 -m PEM -f id_rsa_infirmerie -N ""
+
+# Conversion de la clé publique pour PHP (Format PEM)
+ssh-keygen -f id_rsa_infirmerie.pub -e -m PEM > id_rsa_infirmerie_php.pem
+----
+
+=== Configuration Git locale
+[source,bash]
+----
+git config core.sshCommand "ssh -i ./id_rsa_infirmerie -F /dev/null"
+----
+
+== ⚠️ Avertissement de Sécurité
+
+Dans ce TP  :
+
+. Nous utilisons la même clé pour signer nos commits et chiffrer des données (mauvaise pratique en prod).
+. Le secret JWT est codé en dur dans le fichier PHP (devrait être dans une variable d'environnement).
+. Nous stockons le JWT dans un cookie (bonne pratique, mais attention au flag `HttpOnly`).
